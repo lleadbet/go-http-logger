@@ -25,6 +25,13 @@ curl "http://localhost:8080/anything?foo=bar"
 curl -X POST "http://localhost:8080/webhook" -H "Content-Type: application/json" -d '{"hello":"world"}'
 ```
 
+Set the response status code in memory:
+
+```sh
+curl -X POST "http://localhost:8080/status/set" -H "Content-Type: application/json" -d '{"status":400}'
+curl "http://localhost:8080/anything"
+```
+
 ## Docker
 
 ```sh

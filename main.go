@@ -7,13 +7,20 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 )
 
 const maxLoggedBodyBytes int64 = 1 << 20 // 1 MiB
 
+var responseStatusCode atomic.Int64
+
 type responsePayload struct {
 	Data []any `json:"data"`
+}
+
+type statusSetPayload struct {
+	Status int `json:"status"`
 }
 
 type requestLog struct {
@@ -28,6 +35,10 @@ type requestLog struct {
 	ContentBytes  int64               `json:"content_bytes"`
 	Body          string              `json:"body,omitempty"`
 	BodyTruncated bool                `json:"body_truncated,omitempty"`
+}
+
+func init() {
+	responseStatusCode.Store(http.StatusOK)
 }
 
 func main() {
@@ -61,7 +72,43 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 
 	logIncomingRequest(r, body, truncated)
 
+	if r.URL.Path == "/status/set" && r.Method == http.MethodPost {
+		handleStatusSet(w, body)
+		return
+	}
+
+	writeResponse(w, int(responseStatusCode.Load()))
+}
+
+func handleStatusSet(w http.ResponseWriter, body string) {
+	var payload statusSetPayload
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	if !isValidResponseStatus(payload.Status) {
+		http.Error(w, "status must be between 200 and 599 and allow a response body", http.StatusBadRequest)
+		return
+	}
+
+	responseStatusCode.Store(int64(payload.Status))
+	writeResponse(w, http.StatusOK)
+}
+
+func isValidResponseStatus(status int) bool {
+	if status < 200 || status > 599 {
+		return false
+	}
+
+	return status != http.StatusNoContent &&
+		status != http.StatusResetContent &&
+		status != http.StatusNotModified
+}
+
+func writeResponse(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(responsePayload{Data: []any{}}); err != nil {
 		log.Printf("failed to write response: %v", err)
 	}
